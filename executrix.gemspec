@@ -24,7 +24,7 @@ Gem::Specification.new do |gem|
   gem.add_dependency 'rake'
   gem.add_dependency 'json'
   gem.add_dependency 'nori', '< 2.5'
-  gem.add_dependency 'nokogiri', '>= 1.16.7', '< 1.17'
+  gem.add_dependency 'nokogiri', '>= 1.16.7', '< 1.20'
   gem.add_dependency 'rubyzip', '>= 1.0' ,'< 1.2'
   gem.add_development_dependency 'rspec', '< 3.3'
   gem.add_development_dependency 'webmock', '< 1.21'
