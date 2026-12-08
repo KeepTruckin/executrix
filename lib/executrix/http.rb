@@ -8,6 +8,18 @@ module Executrix
   module Http
     extend self
 
+    # Errors raised by Net::HTTP when Salesforce cannot be reached (DNS,
+    # refused or reset connection, timeout, cut-off reply, bad TLS certificate).
+    NETWORK_ERRORS = [
+      SocketError,
+      SystemCallError,
+      IOError,
+      Timeout::Error,
+      Net::ProtocolError,
+      Net::HTTPBadResponse,
+      OpenSSL::SSL::SSLError
+    ].freeze
+
     def login *args
       r = Http::Request.login(*args)
       process_soap_response(nori.parse(process_http_request(r)))
@@ -16,9 +28,19 @@ module Executrix
     # Logs in with the OAuth 2.0 Client Credentials flow and returns the same
     # keys as #login (:session_id, :server_url, :instance), so callers can use
     # either login without further changes.
+    #
+    # Network failures are raised as a RuntimeError, like Salesforce error
+    # replies, so callers can handle every login failure the same way. Only the
+    # error class is put in the message, never the original message, so the
+    # client id and secret cannot leak into logs.
     def oauth_login(domain, client_id, client_secret)
       r = Http::Request.oauth_login(domain, client_id, client_secret)
-      process_oauth_response(process_http_request(r))
+      body = begin
+        process_http_request(r)
+      rescue *NETWORK_ERRORS => e
+        raise "OAuth login failed: could not reach #{r.host} (#{e.class})"
+      end
+      process_oauth_response(body)
     end
 
     def create_job *args
