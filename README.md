@@ -37,6 +37,19 @@ salesforce = Executrix::Api.new('YOUR_SALESFORCE_SANDBOX_USERNAME', 'YOUR_SALESF
 
 Note: the second parameter is a combination of your Salesforce token and password. So if your password is xxxx and your token is yyyy, the second parameter will be xxxxyyyy
 
+To log in with OAuth 2.0 (Client Credentials flow) instead of username and password, pass the `oauth` option. Username and password are then ignored, so pass `nil`:
+
+~~~ ruby
+salesforce = Executrix::Api.new(nil, nil, false, Executrix::Api::SALESFORCE_API_VERSION,
+  oauth: {
+    domain:        'YOUR_DOMAIN.my.salesforce.com', # your My Domain, not login.salesforce.com
+    client_id:     'YOUR_CONSUMER_KEY',
+    client_secret: 'YOUR_CONSUMER_SECRET'
+  })
+~~~
+
+The gem posts to `https://<domain>/services/oauth2/token` and uses the returned `access_token` and `instance_url` for all Bulk API calls. The `sandbox` flag has no effect with OAuth: use your sandbox's My Domain address as `domain`.
+
 #### OrgId
 
 After you created the client object you can fetch the OrgId via `org_id`.

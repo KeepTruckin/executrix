@@ -9,12 +9,17 @@ module Executrix
   class Api
     SALESFORCE_API_VERSION = '33.0'
 
-    def initialize(username, password, sandbox = false, api_version = SALESFORCE_API_VERSION)
+    # Default login is SOAP with username and password. To log in with
+    # OAuth 2.0 Client Credentials instead, pass
+    #   oauth: { domain: 'x.my.salesforce.com', client_id: '...', client_secret: '...' }
+    # (username and password are then ignored).
+    def initialize(username, password, sandbox = false, api_version = SALESFORCE_API_VERSION, oauth: nil)
       @connection = Executrix::Connection.connect(
         username,
         password,
         api_version,
-        sandbox)
+        sandbox,
+        oauth)
     end
 
     def org_id
