@@ -160,6 +160,120 @@ describe Executrix::Http do
     end
   end
 
+  describe '#oauth_login' do
+    let(:domain) { 'keeptruckin.my.salesforce.com' }
+    let(:client_id) { 'client-id-123' }
+    let(:client_secret) { 'client-secret-456' }
+    let(:token_url) { "https://#{domain}/services/oauth2/token" }
+    let(:access_token) { '00D50000000IehZ!AQcAQH0dMHZfz972Szmpkb58urFRkgeBG' }
+    let(:instance_url) { 'https://keeptruckin.my.salesforce.com' }
+
+    let(:token_success) do
+      {
+        access_token: access_token,
+        instance_url: instance_url,
+        id: 'https://login.salesforce.com/id/00D50000000IehZ/005000000000001',
+        token_type: 'Bearer',
+        issued_at: '1700000000000',
+        signature: 'abc='
+      }.to_json
+    end
+
+    it 'posts the client credentials to the token endpoint' do
+      stub = stub_request(:post, token_url)
+        .with(
+          body: {
+            'grant_type'    => 'client_credentials',
+            'client_id'     => client_id,
+            'client_secret' => client_secret
+          },
+          headers: { 'Content-Type' => 'application/x-www-form-urlencoded' })
+        .to_return(body: token_success)
+
+      Executrix::Http.oauth_login(domain, client_id, client_secret)
+
+      expect(stub).to have_been_requested.once
+    end
+
+    it 'returns the same shape as the SOAP login' do
+      stub_request(:post, token_url).to_return(body: token_success)
+
+      result = Executrix::Http.oauth_login(domain, client_id, client_secret)
+
+      expect(result[:session_id]).to eq(access_token)
+      expect(result[:server_url]).to eq(instance_url)
+      expect(result[:instance]).to eq('keeptruckin.my')
+    end
+
+    it 'checks the Salesforce TLS certificate' do
+      stub_request(:post, token_url).to_return(body: token_success)
+      expect_any_instance_of(Net::HTTP)
+        .to receive(:verify_mode=).with(OpenSSL::SSL::VERIFY_PEER).and_call_original
+
+      Executrix::Http.oauth_login(domain, client_id, client_secret)
+    end
+
+    it 'accepts a domain written with https:// and a trailing slash' do
+      stub = stub_request(:post, token_url).to_return(body: token_success)
+
+      Executrix::Http.oauth_login("https://#{domain}/", client_id, client_secret)
+
+      expect(stub).to have_been_requested.once
+    end
+
+    it 'raises the Salesforce error for wrong credentials' do
+      error_body = {
+        error: 'invalid_client',
+        error_description: 'invalid client credentials'
+      }.to_json
+      stub_request(:post, token_url).to_return(status: 400, body: error_body)
+
+      expect { Executrix::Http.oauth_login(domain, client_id, client_secret) }
+        .to raise_error(RuntimeError, 'invalid_client: invalid client credentials')
+    end
+
+    it 'does not put the client secret in the error message' do
+      stub_request(:post, token_url).to_return(
+        status: 400,
+        body: { error: 'invalid_client', error_description: 'bad' }.to_json)
+
+      expect { Executrix::Http.oauth_login(domain, client_id, client_secret) }
+        .to raise_error { |e| expect(e.message).not_to include(client_secret) }
+    end
+
+    it 'raises when the reply has no access token' do
+      stub_request(:post, token_url)
+        .to_return(body: { instance_url: instance_url }.to_json)
+
+      expect { Executrix::Http.oauth_login(domain, client_id, client_secret) }
+        .to raise_error(RuntimeError, /access_token/)
+    end
+
+    it 'raises when the reply has no instance url' do
+      stub_request(:post, token_url)
+        .to_return(body: { access_token: access_token }.to_json)
+
+      expect { Executrix::Http.oauth_login(domain, client_id, client_secret) }
+        .to raise_error(RuntimeError, /instance_url/)
+    end
+
+    it 'raises a clear error when the reply is not JSON' do
+      stub_request(:post, token_url).to_return(body: '<html>Service down</html>')
+
+      expect { Executrix::Http.oauth_login(domain, client_id, client_secret) }
+        .to raise_error(RuntimeError, /not valid JSON/)
+    end
+
+    { domain: [nil, 'id', 'secret'],
+      client_id: ['d.salesforce.com', '', 'secret'],
+      client_secret: ['d.salesforce.com', 'id', nil] }.each do |name, args|
+      it "raises ArgumentError when #{name} is blank" do
+        expect { Executrix::Http.oauth_login(*args) }
+          .to raise_error(ArgumentError, /#{name}/)
+      end
+    end
+  end
+
   describe '#create_job' do
     let(:create_job_success) do
       %Q{<?xml version="1.0" encoding="UTF-8"?>

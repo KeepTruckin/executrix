@@ -3,19 +3,30 @@ module Executrix
     attr_reader :raw_request
     attr_reader :raw_result
 
-    def initialize(username, password, api_version, sandbox)
+    # oauth: optional Hash with :domain, :client_id and :client_secret. When
+    # given, login uses OAuth 2.0 Client Credentials instead of the SOAP
+    # username/password login.
+    def initialize(username, password, api_version, sandbox, oauth = nil)
       @username = username
       @password = password
       @api_version = api_version
       @sandbox = sandbox
+      @oauth = oauth
     end
 
     def login
-      response = Executrix::Http.login(
-        @sandbox,
-        @username,
-        @password,
-        @api_version)
+      response = if @oauth
+        Executrix::Http.oauth_login(
+          @oauth[:domain],
+          @oauth[:client_id],
+          @oauth[:client_secret])
+      else
+        Executrix::Http.login(
+          @sandbox,
+          @username,
+          @password,
+          @api_version)
+      end
 
       @session_id = response[:session_id]
       @instance = response[:instance]
@@ -109,8 +120,8 @@ module Executrix
         @api_version)[:id]
     end
 
-    def self.connect(username, password, api_version, sandbox)
-      self.new(username, password, api_version, sandbox).login
+    def self.connect(username, password, api_version, sandbox, oauth = nil)
+      self.new(username, password, api_version, sandbox, oauth).login
     end
   end
 end

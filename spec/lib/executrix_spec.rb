@@ -10,6 +10,30 @@ describe Executrix::Api do
     Object.new
   end
 
+  describe '#initialize' do
+    let(:oauth) do
+      { domain: 'keeptruckin.my.salesforce.com',
+        client_id: 'client-id',
+        client_secret: 'client-secret' }
+    end
+
+    it 'uses the SOAP login by default' do
+      expect(Executrix::Connection).to receive(:connect)
+        .with('user', 'pass', '33.0', false, nil)
+        .and_return(empty_connection)
+
+      described_class.new('user', 'pass')
+    end
+
+    it 'passes the OAuth settings to the connection when given' do
+      expect(Executrix::Connection).to receive(:connect)
+        .with(nil, nil, '33.0', false, oauth)
+        .and_return(empty_connection)
+
+      described_class.new(nil, nil, false, '33.0', oauth: oauth)
+    end
+  end
+
   {
     upsert: [nil,[{'no' => 'value'}], 'upsert_id'],
     update: [nil,[{'no' => 'value'}]],

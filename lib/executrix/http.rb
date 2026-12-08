@@ -1,6 +1,8 @@
 require 'net/https'
 require 'nori'
 require 'csv'
+require 'json'
+require 'uri'
 
 module Executrix
   module Http
@@ -9,6 +11,14 @@ module Executrix
     def login *args
       r = Http::Request.login(*args)
       process_soap_response(nori.parse(process_http_request(r)))
+    end
+
+    # Logs in with the OAuth 2.0 Client Credentials flow and returns the same
+    # keys as #login (:session_id, :server_url, :instance), so callers can use
+    # either login without further changes.
+    def oauth_login(domain, client_id, client_secret)
+      r = Http::Request.oauth_login(domain, client_id, client_secret)
+      process_oauth_response(process_http_request(r))
     end
 
     def create_job *args
@@ -57,7 +67,7 @@ module Executrix
     def process_http_request(r)
       http = Net::HTTP.new(r.host, 443)
       http.use_ssl = true
-      http.verify_mode = OpenSSL::SSL::VERIFY_NONE
+      http.verify_mode = r.verify_ssl ? OpenSSL::SSL::VERIFY_PEER : OpenSSL::SSL::VERIFY_NONE
       http_request = Net::HTTP.
       const_get(r.http_method.capitalize).
         new(r.path, r.headers)
@@ -94,19 +104,62 @@ module Executrix
       login_result.merge(instance: instance)
     end
 
+    def process_oauth_response(body)
+      result = begin
+        JSON.parse(body)
+      rescue JSON::ParserError, TypeError
+        raise 'OAuth login failed: Salesforce reply was not valid JSON'
+      end
+      raise 'OAuth login failed: unexpected Salesforce reply' unless result.is_a?(Hash)
+
+      if result['error']
+        raise "#{result['error']}: #{result['error_description']}"
+      end
+
+      access_token = result['access_token']
+      instance_url = result['instance_url']
+      raise 'OAuth login failed: reply has no access_token' if access_token.to_s.empty?
+      raise 'OAuth login failed: reply has no instance_url' if instance_url.to_s.empty?
+
+      {
+        session_id: access_token,
+        server_url: instance_url,
+        instance: Helper.fetch_instance_from_server_url(instance_url)
+      }
+    end
+
     class Request
       attr_reader :path
       attr_reader :host
       attr_reader :body
       attr_reader :headers
       attr_reader :http_method
+      attr_reader :verify_ssl
 
-      def initialize http_method, host, path, body, headers
+      def initialize http_method, host, path, body, headers, verify_ssl = false
         @http_method  = http_method
         @host         = host
         @path         = path
         @body         = body
         @headers      = headers
+        @verify_ssl   = verify_ssl
+      end
+
+      def self.oauth_login(domain, client_id, client_secret)
+        { domain: domain, client_id: client_id, client_secret: client_secret }.each do |name, value|
+          raise ArgumentError, "OAuth #{name} is required" if value.to_s.strip.empty?
+        end
+
+        host = domain.to_s.strip.sub(%r{\Ahttps?://}, '').chomp('/')
+        body = URI.encode_www_form(
+          'grant_type'    => 'client_credentials',
+          'client_id'     => client_id,
+          'client_secret' => client_secret)
+        headers = {
+          'Content-Type' => 'application/x-www-form-urlencoded',
+          'Accept'       => 'application/json'
+        }
+        Http::Request.new(:post, host, '/services/oauth2/token', body, headers, true)
       end
 
       def self.login sandbox, username, password, api_version
