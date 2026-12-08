@@ -264,6 +264,40 @@ describe Executrix::Http do
         .to raise_error(RuntimeError, /not valid JSON/)
     end
 
+    describe 'when Salesforce cannot be reached' do
+      {
+        'DNS lookup fails'           => SocketError,
+        'connection is refused'      => Errno::ECONNREFUSED,
+        'connection is reset'        => Errno::ECONNRESET,
+        'reply is cut off'           => EOFError,
+        'TLS certificate is invalid' => OpenSSL::SSL::SSLError
+      }.each do |situation, error_class|
+        it "raises a RuntimeError when the #{situation}" do
+          stub_request(:post, token_url).to_raise(error_class)
+
+          expect { Executrix::Http.oauth_login(domain, client_id, client_secret) }
+            .to raise_error(RuntimeError, /OAuth login failed: could not reach #{domain} \(#{error_class}\)/)
+        end
+      end
+
+      it 'raises a RuntimeError when the request times out' do
+        stub_request(:post, token_url).to_timeout
+
+        expect { Executrix::Http.oauth_login(domain, client_id, client_secret) }
+          .to raise_error(RuntimeError, /OAuth login failed: could not reach #{domain}/)
+      end
+
+      it 'does not put the client id or secret in the error message' do
+        stub_request(:post, token_url).to_raise(SocketError.new("failed for #{client_secret}"))
+
+        expect { Executrix::Http.oauth_login(domain, client_id, client_secret) }
+          .to raise_error do |e|
+            expect(e.message).not_to include(client_secret)
+            expect(e.message).not_to include(client_id)
+          end
+      end
+    end
+
     { domain: [nil, 'id', 'secret'],
       client_id: ['d.salesforce.com', '', 'secret'],
       client_secret: ['d.salesforce.com', 'id', nil] }.each do |name, args|
